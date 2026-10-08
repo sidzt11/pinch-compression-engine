@@ -1,0 +1,6 @@
+# Optional local development overrides.
+# Set FFMPEG_PATH and FFPROBE_PATH environment variables if binaries are not on your system PATH.
+compression:
+  ffmpeg:
+    path: ${FFMPEG_PATH:ffmpeg}
+    ffprobe-path: ${FFPROBE_PATH:ffprobe}

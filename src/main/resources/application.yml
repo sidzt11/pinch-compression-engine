@@ -1,0 +1,47 @@
+# ==============================================================================
+# Pinch Compression Engine — Default Configuration
+# Override any property via environment variables (no hardcoded local paths!)
+# ==============================================================================
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: pinch-compression-engine
+  threads:
+    virtual:
+      enabled: true
+  servlet:
+    multipart:
+      max-file-size: ${MAX_FILE_SIZE:500MB}
+      max-request-size: ${MAX_REQUEST_SIZE:1GB}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
+
+compression:
+  ffmpeg:
+    # Resolves from FFMPEG_PATH env var, or falls back to 'ffmpeg' on system PATH
+    path: ${FFMPEG_PATH:ffmpeg}
+    ffprobe-path: ${FFPROBE_PATH:ffprobe}
+    timeout-seconds: ${FFMPEG_TIMEOUT_SECONDS:300}
+  storage:
+    temp-dir: ${TEMP_STORAGE_DIR:${java.io.tmpdir}/pinch-compression-engine}
+    cleanup-max-age-minutes: ${CLEANUP_MAX_AGE_MINUTES:15}
+  resources:
+    # Default profile when caller omits 'profile': ECO | BALANCED | TURBO
+    default-profile: ${DEFAULT_COMPUTE_PROFILE:BALANCED}
+    # Default hardware accelerator: AUTO | CPU | NVENC | QSV | AMF | VIDEOTOOLBOX | VAAPI
+    default-accelerator: ${DEFAULT_ACCELERATOR:CPU}
+    # Max simultaneous FFmpeg worker processes (0 = auto-calculated from CPU cores)
+    max-concurrent-jobs: ${MAX_CONCURRENT_JOBS:0}
+    # Max files allowed in a single /api/v1/compress/bulk request
+    max-bulk-files: ${MAX_BULK_FILES:20}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:*}

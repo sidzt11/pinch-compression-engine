@@ -1,0 +1,7 @@
+# Docker / Cloud Container Profile (e.g., AWS ECS, Render, Railway, Hugging Face Spaces)
+compression:
+  ffmpeg:
+    path: ${FFMPEG_PATH:/usr/bin/ffmpeg}
+    ffprobe-path: ${FFPROBE_PATH:/usr/bin/ffprobe}
+  storage:
+    temp-dir: ${TEMP_STORAGE_DIR:/tmp/pinch-compression-engine}
