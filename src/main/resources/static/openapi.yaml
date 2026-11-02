@@ -1,0 +1,359 @@
+openapi: 3.1.0
+info:
+  title: Pinch Compression Engine API
+  version: 1.0.0
+  summary: High-performance, content-aware media compression API built with Java 21, Spring Boot 3.5, and FFmpeg
+  description: |
+    Detached, open-source media compression engine featuring:
+    - **Smart Content-Aware Optimization**: Zero-decode FFprobe packet inspection (I/P-frame motion ratio + Bits-Per-Pixel spatial density), motion-search pruning, stream copy short-circuiting, and VBV anti-inflation guards.
+    - **Multi-Resource Execution**: Switch seamlessly across `ECO`, `BALANCED`, and `TURBO` compute profiles and CPU/GPU hardware accelerators (`NVENC`, `QSV`, `AMF`, `VIDEOTOOLBOX`, `VAAPI`) with automatic CPU fallback.
+    - **Parallel Bulk Pipeline**: Compress batches of mixed audio & video files concurrently into a single streamable ZIP archive with an embedded `manifest.json` report.
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:8080
+    description: Local / Docker Server
+
+paths:
+  /:
+    get:
+      summary: Service root status & endpoint discovery
+      operationId: getRootStatus
+      responses:
+        '200':
+          description: Service online metadata
+
+  /api/v1/system/resources:
+    get:
+      summary: Inspect host CPU, JVM memory, FFmpeg/FFprobe availability, and detected GPU encoders
+      operationId: getSystemResources
+      responses:
+        '200':
+          description: Host compute capabilities and active worker slot telemetry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemCapabilities'
+
+  /api/v1/analyze:
+    post:
+      summary: Dry-run media probe & smart optimization plan preview (~50ms, no encoding)
+      operationId: analyzeMedia
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Source video or audio file to inspect
+                crf:
+                  type: string
+                  default: "28"
+                bitrate:
+                  type: string
+                  default: "128k"
+                profile:
+                  $ref: '#/components/schemas/ComputeProfile'
+                accelerator:
+                  $ref: '#/components/schemas/HardwareAccelerator'
+      responses:
+        '200':
+          description: Extracted stream telemetry and recommended encoding plan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaAnalysisResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /api/v1/compress/video:
+    post:
+      summary: Compress a video file to web-ready H.264 MP4
+      description: Fully backward-compatible with Pinch UI (`file` + `crf`), with optional smart optimization, compute profile, and hardware acceleration controls.
+      operationId: compressVideo
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                crf:
+                  type: string
+                  default: "28"
+                  description: Constant Rate Factor (0-51). Lower = higher quality, higher = smaller size.
+                profile:
+                  $ref: '#/components/schemas/ComputeProfile'
+                accelerator:
+                  $ref: '#/components/schemas/HardwareAccelerator'
+                smartOptimize:
+                  type: boolean
+                  default: true
+                  description: Enables zero-decode packet motion analysis, search pruning, audio copy, and anti-inflation guard.
+                maxWidth:
+                  type: integer
+                  default: 1920
+                  description: Maximum output width in pixels (set 0 to preserve original 4K/8K resolution).
+      responses:
+        '200':
+          description: Compressed MP4 binary stream
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+            X-Original-Size-Bytes:
+              schema: { type: integer }
+            X-Compressed-Size-Bytes:
+              schema: { type: integer }
+            X-Saved-Percent:
+              schema: { type: number }
+            X-Processing-Time-Ms:
+              schema: { type: integer }
+            X-Compute-Profile:
+              schema: { type: string }
+            X-Accelerator:
+              schema: { type: string }
+            X-Motion-Complexity:
+              schema: { type: string }
+            X-Effective-Quality:
+              schema: { type: integer }
+            X-Video-Strategy:
+              schema: { type: string, enum: [TRANSCODE, STREAM_COPY] }
+            X-Audio-Strategy:
+              schema: { type: string, enum: [TRANSCODE, STREAM_COPY] }
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/compress/audio:
+    post:
+      summary: Compress an audio file to MP3, AAC, or Opus
+      description: Backward-compatible (`file` + `bitrate`), enhanced with multi-codec output, zero-loss stream copy, and fast LAME psychoacoustic search.
+      operationId: compressAudio
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                bitrate:
+                  type: string
+                  default: "128k"
+                  description: Target audio bitrate between 32k and 320k (e.g., 64k, 128k, 192k).
+                format:
+                  type: string
+                  enum: [mp3, aac, opus]
+                  default: mp3
+                profile:
+                  $ref: '#/components/schemas/ComputeProfile'
+                smartOptimize:
+                  type: boolean
+                  default: true
+      responses:
+        '200':
+          description: Compressed audio stream
+          content:
+            audio/mpeg:
+              schema: { type: string, format: binary }
+            audio/mp4:
+              schema: { type: string, format: binary }
+            audio/opus:
+              schema: { type: string, format: binary }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/compress/bulk:
+    post:
+      summary: Compress multiple audio and/or video files in parallel and return a ZIP archive
+      description: Uses Java 21 virtual threads backed by bounded CPU concurrency permits to process batches concurrently, returning all compressed files plus `manifest.json`.
+      operationId: compressBulk
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [files]
+              properties:
+                files:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+                crf:
+                  type: string
+                  default: "28"
+                bitrate:
+                  type: string
+                  default: "128k"
+                audioFormat:
+                  type: string
+                  enum: [mp3, aac, opus]
+                  default: mp3
+                profile:
+                  $ref: '#/components/schemas/ComputeProfile'
+                accelerator:
+                  $ref: '#/components/schemas/HardwareAccelerator'
+                smartOptimize:
+                  type: boolean
+                  default: true
+                maxWidth:
+                  type: integer
+                  default: 1920
+      responses:
+        '200':
+          description: ZIP archive containing compressed files and `manifest.json`
+          headers:
+            X-Original-Size-Bytes:
+              schema: { type: integer }
+            X-Compressed-Size-Bytes:
+              schema: { type: integer }
+            X-Saved-Percent:
+              schema: { type: number }
+            X-Bulk-Wall-Time-Ms:
+              schema: { type: integer }
+            X-Bulk-Parallel-Speedup-Percent:
+              schema: { type: number }
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+components:
+  schemas:
+    ComputeProfile:
+      type: string
+      enum: [ECO, BALANCED, TURBO]
+      default: BALANCED
+    HardwareAccelerator:
+      type: string
+      enum: [AUTO, CPU, NVENC, QSV, AMF, VIDEOTOOLBOX, VAAPI]
+      default: CPU
+    MotionComplexity:
+      type: string
+      enum: [LOW, MEDIUM, HIGH, UNKNOWN]
+    MediaProbeInfo:
+      type: object
+      properties:
+        probedSuccessfully: { type: boolean }
+        containerFormat: { type: string }
+        durationSeconds: { type: number }
+        fileSizeBytes: { type: integer }
+        videoCodec: { type: string, nullable: true }
+        width: { type: integer }
+        height: { type: integer }
+        fps: { type: number }
+        videoBitrateBps: { type: integer }
+        audioCodec: { type: string, nullable: true }
+        audioBitrateBps: { type: integer }
+        audioSampleRate: { type: integer }
+        bitsPerPixel: { type: number }
+        motionRatio: { type: number }
+        motionComplexity: { $ref: '#/components/schemas/MotionComplexity' }
+    OptimizationPlan:
+      type: object
+      properties:
+        smartModeApplied: { type: boolean }
+        videoStreamCopy: { type: boolean }
+        audioStreamCopy: { type: boolean }
+        requestedQualityParam: { type: integer }
+        effectiveQualityParam: { type: integer }
+        videoEncoder: { type: string }
+        acceleratorUsed: { $ref: '#/components/schemas/HardwareAccelerator' }
+        computeProfile: { $ref: '#/components/schemas/ComputeProfile' }
+        encoderPreset: { type: string }
+        threadsAllocated: { type: integer }
+        maxVideoBitrateKbps: { type: integer }
+        targetMaxWidth: { type: integer }
+        ffmpegOptions:
+          type: array
+          items: { type: string }
+        rationale: { type: string }
+    MediaAnalysisResponse:
+      type: object
+      properties:
+        filename: { type: string }
+        detectedMediaCategory: { type: string, enum: [VIDEO, AUDIO] }
+        probe: { $ref: '#/components/schemas/MediaProbeInfo' }
+        recommendedPlan: { $ref: '#/components/schemas/OptimizationPlan' }
+    SystemCapabilities:
+      type: object
+      properties:
+        service: { type: string }
+        version: { type: string }
+        availableCpuCores: { type: integer }
+        maxJvmMemoryMb: { type: integer }
+        ffmpegAvailable: { type: boolean }
+        ffprobeAvailable: { type: boolean }
+        detectedAccelerators:
+          type: array
+          items: { $ref: '#/components/schemas/HardwareAccelerator' }
+        defaultAccelerator: { $ref: '#/components/schemas/HardwareAccelerator' }
+        defaultProfile: { $ref: '#/components/schemas/ComputeProfile' }
+        maxConcurrentJobs: { type: integer }
+        activeJobs: { type: integer }
+        computeProfiles:
+          type: object
+          additionalProperties: { type: string }
+    ApiErrorResponse:
+      type: object
+      properties:
+        timestamp: { type: string, format: date-time }
+        status: { type: integer }
+        error: { type: string }
+        message: { type: string }
+        path: { type: string }
+
+  responses:
+    BadRequest:
+      description: Invalid media input or parameter contract violation
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiErrorResponse' }
+    PayloadTooLarge:
+      description: Uploaded media exceeds configured size limit
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiErrorResponse' }
+    TooManyRequests:
+      description: Compute worker semaphore saturated
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiErrorResponse' }
+    InternalError:
+      description: FFmpeg execution or storage I/O error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiErrorResponse' }

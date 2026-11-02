@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pinch Compression Engine — Swagger API Contract</title>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.18.2/swagger-ui.css" />
+  <style>
+    body { margin: 0; background: #fafafa; }
+    .topbar-banner {
+      background: #0f172a; color: #f8fafc; padding: 12px 24px;
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .topbar-banner a {
+      color: #38bdf8; text-decoration: none; font-size: 14px; margin-left: 16px; font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar-banner">
+    <div><strong>Pinch Compression Engine v1.0.0</strong> — OpenAPI 3.1 Interactive Contract</div>
+    <div>
+      <a href="/console.html">Open Live Benchmark & Header Console →</a>
+      <a href="/openapi.yaml" target="_blank">Raw OPENAPI.yaml</a>
+      <a href="/api/v1/system/resources" target="_blank">System Resources JSON</a>
+    </div>
+  </div>
+  <div id="swagger-ui"></div>
+  <script src="https://unpkg.com/swagger-ui-dist@5.18.2/swagger-ui-bundle.js"></script>
+  <script>
+    window.onload = () => {
+      window.ui = SwaggerUIBundle({
+        url: '/openapi.yaml',
+        dom_id: '#swagger-ui',
+        deepLinking: true,
+        tryItOutEnabled: true
+      });
+    };
+  </script>
+</body>
+</html>
