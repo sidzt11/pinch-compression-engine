@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pinch Compression Engine — Browser API Test Console</title>
+  <style>
+    :root {
+      --bg: #0b1120; --panel: #111827; --border: #1f2937;
+      --text: #f3f4f6; --muted: #9ca3af; --accent: #38bdf8; --green: #10b981;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg); color: var(--text); line-height: 1.5;
+    }
+    header {
+      padding: 20px 32px; border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+    }
+    header h1 { margin: 0; font-size: 20px; }
+    .links a {
+      color: var(--accent); text-decoration: none; margin-left: 16px; font-size: 14px; font-weight: 600;
+    }
+    main { max-width: 1180px; margin: 24px auto; padding: 0 20px; display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .card h2 { margin: 0; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+    .badge {
+      font-size: 11px; font-family: monospace; padding: 2px 8px; border-radius: 4px;
+      background: #0369a1; color: #e0f2fe; font-weight: 700;
+    }
+    .badge.get { background: #047857; color: #d1fae5; }
+    .endpoint { font-family: monospace; font-size: 13px; color: var(--accent); word-break: break-all; }
+    label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 4px; }
+    input, select {
+      width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid #374151;
+      background: #030712; color: var(--text); font-size: 13px;
+    }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    button {
+      padding: 10px 14px; border-radius: 8px; border: none; background: var(--accent);
+      color: #030712; font-weight: 700; cursor: pointer; font-size: 14px; margin-top: 4px;
+    }
+    button:hover { opacity: 0.92; }
+    button:disabled { opacity: 0.5; cursor: wait; }
+    pre {
+      background: #030712; border: 1px solid var(--border); border-radius: 8px; padding: 12px;
+      font-size: 12px; overflow-x: auto; max-height: 260px; margin: 0; color: #cbd5e1;
+    }
+    .download-btn {
+      display: inline-block; text-align: center; padding: 8px 12px; border-radius: 6px;
+      background: var(--green); color: #022c22; font-weight: 700; text-decoration: none; font-size: 13px;
+    }
+    .full-width { grid-column: 1 / -1; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Pinch Compression Engine — Live Browser API Console</h1>
+      <div style="font-size:13px;color:var(--muted)">Test single-file, dry-run smart probe, GPU/CPU profiles, and parallel bulk ZIP endpoints directly in your browser.</div>
+    </div>
+    <div class="links">
+      <a href="/swagger.html">Swagger UI</a>
+      <a href="/openapi.yaml" target="_blank">OpenAPI Spec</a>
+      <a href="/actuator/health" target="_blank">Actuator Health</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- 1. System Resources -->
+    <div class="card">
+      <h2><span class="badge get">GET</span> Host Compute & GPU Capabilities</h2>
+      <div class="endpoint">/api/v1/system/resources</div>
+      <p style="margin:0;font-size:13px;color:var(--muted)">Inspects detected CPU cores, JVM heap, FFmpeg/FFprobe status, and hardware GPU encoders.</p>
+      <button onclick="fetchResources()">Fetch System Capabilities</button>
+      <pre id="res-out">Click above to query host resources...</pre>
+    </div>
+
+    <!-- 2. Dry-Run Media Analyze -->
+    <div class="card">
+      <h2><span class="badge">POST</span> Smart Dry-Run Media Analyzer</h2>
+      <div class="endpoint">/api/v1/analyze</div>
+      <div>
+        <label>Video or Audio File</label>
+        <input type="file" id="an-file" accept="video/*,audio/*" />
+      </div>
+      <div class="row">
+        <div>
+          <label>Profile</label>
+          <select id="an-profile">
+            <option value="BALANCED" selected>BALANCED</option>
+            <option value="ECO">ECO</option>
+            <option value="TURBO">TURBO</option>
+          </select>
+        </div>
+        <div>
+          <label>Accelerator</label>
+          <select id="an-accel">
+            <option value="CPU" selected>CPU (libx264)</option>
+            <option value="AUTO">AUTO (Best GPU / CPU)</option>
+            <option value="NVENC">NVENC (NVIDIA)</option>
+            <option value="QSV">QSV (Intel)</option>
+            <option value="AMF">AMF (AMD)</option>
+          </select>
+        </div>
+      </div>
+      <button onclick="runAnalyze(this)">Probe BPP, Motion & Plan (~50ms)</button>
+      <pre id="an-out">No encoding performed — shows packet motion ratio & optimization plan.</pre>
+    </div>
+
+    <!-- 3. Compress Video -->
+    <div class="card">
+      <h2><span class="badge">POST</span> Compress Video</h2>
+      <div class="endpoint">/api/v1/compress/video</div>
+      <div>
+        <label>Source Video File</label>
+        <input type="file" id="vid-file" accept="video/*" />
+      </div>
+      <div class="row">
+        <div>
+          <label>CRF (0-51)</label>
+          <input type="number" id="vid-crf" value="28" min="0" max="51" />
+        </div>
+        <div>
+          <label>Compute Profile</label>
+          <select id="vid-profile">
+            <option value="BALANCED" selected>BALANCED</option>
+            <option value="ECO">ECO (1-2 vCPU)</option>
+            <option value="TURBO">TURBO (Fastest)</option>
+          </select>
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label>Accelerator</label>
+          <select id="vid-accel">
+            <option value="AUTO" selected>AUTO (GPU or CPU)</option>
+            <option value="CPU">CPU (libx264)</option>
+            <option value="NVENC">NVENC</option>
+            <option value="QSV">QSV</option>
+            <option value="AMF">AMF</option>
+          </select>
+        </div>
+        <div>
+          <label>Smart Optimizer</label>
+          <select id="vid-smart">
+            <option value="true" selected>Enabled (true)</option>
+            <option value="false">Disabled / Legacy (false)</option>
+          </select>
+        </div>
+      </div>
+      <button onclick="runBinaryCompress('/api/v1/compress/video', 'vid', this)">Compress Video</button>
+      <div id="vid-dl"></div>
+      <pre id="vid-out">Telemetry headers (X-Saved-Percent, X-Processing-Time-Ms, etc.) will appear here.</pre>
+    </div>
+
+    <!-- 4. Compress Audio -->
+    <div class="card">
+      <h2><span class="badge">POST</span> Compress Audio</h2>
+      <div class="endpoint">/api/v1/compress/audio</div>
+      <div>
+        <label>Source Audio File</label>
+        <input type="file" id="aud-file" accept="audio/*" />
+      </div>
+      <div class="row">
+        <div>
+          <label>Bitrate</label>
+          <select id="aud-bitrate">
+            <option value="64k">64k</option>
+            <option value="96k">96k</option>
+            <option value="128k" selected>128k</option>
+            <option value="192k">192k</option>
+            <option value="256k">256k</option>
+          </select>
+        </div>
+        <div>
+          <label>Target Format</label>
+          <select id="aud-format">
+            <option value="mp3" selected>MP3</option>
+            <option value="aac">AAC (.m4a)</option>
+            <option value="opus">Opus (.opus)</option>
+          </select>
+        </div>
+      </div>
+      <button onclick="runAudioCompress(this)">Compress Audio</button>
+      <div id="aud-dl"></div>
+      <pre id="aud-out">Telemetry headers will appear here.</pre>
+    </div>
+
+    <!-- 5. Parallel Bulk Compression -->
+    <div class="card full-width">
+      <h2><span class="badge">POST</span> Parallel Bulk Compression (Mixed Video + Audio → Streamed ZIP + manifest.json)</h2>
+      <div class="endpoint">/api/v1/compress/bulk</div>
+      <div class="row">
+        <div>
+          <label>Select Multiple Video and/or Audio Files</label>
+          <input type="file" id="bulk-files" multiple accept="video/*,audio/*" />
+        </div>
+        <div class="row">
+          <div>
+            <label>Compute Profile</label>
+            <select id="bulk-profile">
+              <option value="BALANCED" selected>BALANCED</option>
+              <option value="TURBO">TURBO</option>
+              <option value="ECO">ECO</option>
+            </select>
+          </div>
+          <div>
+            <label>Accelerator</label>
+            <select id="bulk-accel">
+              <option value="AUTO" selected>AUTO</option>
+              <option value="CPU">CPU</option>
+              <option value="NVENC">NVENC</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <button onclick="runBulkCompress(this)">Compress Batch in Parallel & Download ZIP</button>
+      <div id="bulk-dl"></div>
+      <pre id="bulk-out">Batch telemetry & parallel speedup headers will appear here.</pre>
+    </div>
+  </main>
+
+  <script>
+    async function fetchResources() {
+      const out = document.getElementById('res-out');
+      out.textContent = 'Loading...';
+      try {
+        const res = await fetch('/api/v1/system/resources');
+        out.textContent = JSON.stringify(await res.json(), null, 2);
+      } catch (e) { out.textContent = 'Error: ' + e.message; }
+    }
+
+    async function runAnalyze(btn) {
+      const fileInput = document.getElementById('an-file');
+      const out = document.getElementById('an-out');
+      if (!fileInput.files.length) { out.textContent = 'Please select a file first.'; return; }
+      const fd = new FormData();
+      fd.append('file', fileInput.files[0]);
+      fd.append('profile', document.getElementById('an-profile').value);
+      fd.append('accelerator', document.getElementById('an-accel').value);
+      btn.disabled = true; out.textContent = 'Analyzing media headers...';
+      try {
+        const res = await fetch('/api/v1/analyze', { method: 'POST', body: fd });
+        out.textContent = JSON.stringify(await res.json(), null, 2);
+      } catch (e) { out.textContent = 'Error: ' + e.message; }
+      finally { btn.disabled = false; }
+    }
+
+    function extractPinchHeaders(res) {
+      const info = { httpStatus: res.status };
+      for (const [k, v] of res.headers.entries()) {
+        if (k.startsWith('x-') || k === 'content-disposition' || k === 'content-type') {
+          info[k] = v;
+        }
+      }
+      return info;
+    }
+
+    async function runBinaryCompress(url, prefix, btn) {
+      const fileInput = document.getElementById(prefix + '-file');
+      const out = document.getElementById(prefix + '-out');
+      const dl = document.getElementById(prefix + '-dl');
+      dl.innerHTML = '';
+      if (!fileInput.files.length) { out.textContent = 'Please choose a video file first.'; return; }
+      const fd = new FormData();
+      fd.append('file', fileInput.files[0]);
+      fd.append('crf', document.getElementById('vid-crf').value);
+      fd.append('profile', document.getElementById('vid-profile').value);
+      fd.append('accelerator', document.getElementById('vid-accel').value);
+      fd.append('smartOptimize', document.getElementById('vid-smart').value);
+      btn.disabled = true; out.textContent = 'Compressing...';
+      try {
+        const res = await fetch(url, { method: 'POST', body: fd });
+        if (!res.ok) { out.textContent = JSON.stringify(await res.json(), null, 2); return; }
+        const headers = extractPinchHeaders(res);
+        const blob = await res.blob();
+        const disp = res.headers.get('content-disposition') || '';
+        const match = disp.match(/filename="([^"]+)"/);
+        const filename = match ? match[1] : 'compressed_video.mp4';
+        const blobUrl = URL.createObjectURL(blob);
+        dl.innerHTML = `<a class="download-btn" href="${blobUrl}" download="${filename}">Download ${filename} (${(blob.size/1024).toFixed(1)} KB)</a>`;
+        out.textContent = JSON.stringify(headers, null, 2);
+      } catch (e) { out.textContent = 'Error: ' + e.message; }
+      finally { btn.disabled = false; }
+    }
+
+    async function runAudioCompress(btn) {
+      const fileInput = document.getElementById('aud-file');
+      const out = document.getElementById('aud-out');
+      const dl = document.getElementById('aud-dl');
+      dl.innerHTML = '';
+      if (!fileInput.files.length) { out.textContent = 'Please choose an audio file first.'; return; }
+      const fd = new FormData();
+      fd.append('file', fileInput.files[0]);
+      fd.append('bitrate', document.getElementById('aud-bitrate').value);
+      fd.append('format', document.getElementById('aud-format').value);
+      btn.disabled = true; out.textContent = 'Compressing audio...';
+      try {
+        const res = await fetch('/api/v1/compress/audio', { method: 'POST', body: fd });
+        if (!res.ok) { out.textContent = JSON.stringify(await res.json(), null, 2); return; }
+        const headers = extractPinchHeaders(res);
+        const blob = await res.blob();
+        const disp = res.headers.get('content-disposition') || '';
+        const match = disp.match(/filename="([^"]+)"/);
+        const filename = match ? match[1] : 'compressed_audio.mp3';
+        const blobUrl = URL.createObjectURL(blob);
+        dl.innerHTML = `<a class="download-btn" href="${blobUrl}" download="${filename}">Download ${filename} (${(blob.size/1024).toFixed(1)} KB)</a>`;
+        out.textContent = JSON.stringify(headers, null, 2);
+      } catch (e) { out.textContent = 'Error: ' + e.message; }
+      finally { btn.disabled = false; }
+    }
+
+    async function runBulkCompress(btn) {
+      const fileInput = document.getElementById('bulk-files');
+      const out = document.getElementById('bulk-out');
+      const dl = document.getElementById('bulk-dl');
+      dl.innerHTML = '';
+      if (!fileInput.files.length) { out.textContent = 'Please select 1 or more files first.'; return; }
+      const fd = new FormData();
+      for (const f of fileInput.files) fd.append('files', f);
+      fd.append('profile', document.getElementById('bulk-profile').value);
+      fd.append('accelerator', document.getElementById('bulk-accel').value);
+      btn.disabled = true; out.textContent = `Compressing ${fileInput.files.length} file(s) in parallel...`;
+      try {
+        const res = await fetch('/api/v1/compress/bulk', { method: 'POST', body: fd });
+        if (!res.ok) { out.textContent = JSON.stringify(await res.json(), null, 2); return; }
+        const headers = extractPinchHeaders(res);
+        const blob = await res.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        dl.innerHTML = `<a class="download-btn" href="${blobUrl}" download="pinch_bulk_compressed.zip">Download pinch_bulk_compressed.zip (${(blob.size/1024).toFixed(1)} KB — includes manifest.json)</a>`;
+        out.textContent = JSON.stringify(headers, null, 2);
+      } catch (e) { out.textContent = 'Error: ' + e.message; }
+      finally { btn.disabled = false; }
+    }
+
+    fetchResources();
+  </script>
+</body>
+</html>
