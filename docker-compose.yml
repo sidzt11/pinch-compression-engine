@@ -1,0 +1,19 @@
+services:
+  pinch-compression-engine:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "${SERVER_PORT:-8080}:8080"
+    volumes:
+      - ./temp-data:/tmp/pinch-compression-engine
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - DEFAULT_COMPUTE_PROFILE=BALANCED
+      - DEFAULT_ACCELERATOR=AUTO
+    deploy:
+      resources:
+        limits:
+          cpus: '4.0'
+          memory: 4G
+    restart: unless-stopped
