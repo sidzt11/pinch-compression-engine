@@ -32,51 +32,43 @@ Unlike thin CLI wrappers that blindly execute static FFmpeg flags on every uploa
 ## System Architecture
 
 ```mermaid
-flowchart TB
-    subgraph Client ["Client Layer"]
-        UI["Pinch Studio UI (React / Three.js)"]
-        API_CLIENT["REST / cURL / Bruno / Swagger UI"]
+flowchart LR
+    subgraph Client ["Client"]
+        UI["Pinch UI / REST / Bruno"]
     end
 
-    subgraph Gateway ["API & Validation Gateway (Spring Boot 3.5 / Java 21)"]
-        CTRL["REST Controllers<br/>/video · /audio · /bulk · /analyze · /system/resources"]
-        VAL["MediaInputValidator<br/>CRF/Bitrate Bounds · Hybrid MIME+Ext Guard"]
-        ERR["GlobalExceptionHandler<br/>Standardized JSON Error Contract"]
+    subgraph Gateway ["API Gateway (Java 21)"]
+        CTRL["REST Controllers"]
+        VAL["MediaInputValidator"]
+        CTRL --> VAL
     end
 
-    subgraph Intelligence ["Zero-Decode Intelligence Layer"]
-        PROBE["FFprobeAnalyzer (~30ms)<br/>Single-Pass Headers + 1.5s Packet Sample"]
-        OPT["SmartCompressionOptimizer<br/>BPP Density · I/P-Frame Motion Ratio<br/>Search Pruning · Stream Copy · VBV Cap"]
+    subgraph Intelligence ["Zero-Decode Optimizer"]
+        PROBE["FFprobeAnalyzer (~30ms)"]
+        PLAN["SmartCompressionOptimizer"]
+        PROBE --> PLAN
     end
 
-    subgraph Execution ["Multi-Resource Execution Plane"]
-        RES["ResourceExecutionManager<br/>Fair Semaphore · Virtual Threads<br/>Dynamic Core Partitioning (ECO/BALANCED/TURBO)"]
-        GPU["Hardware GPU Encoders<br/>NVENC · QSV · AMF · VideoToolbox · VAAPI"]
-        CPU["Software CPU Fallback<br/>libx264 · libmp3lame · AAC · Opus"]
+    subgraph Execution ["Execution Plane"]
+        RES["ResourceExecutionManager"]
+        GPU["GPU (NVENC / QSV / AMF)"]
+        CPU["CPU (libx264 / LAME / Opus)"]
+        RES --> GPU
+        GPU -.->|"Auto Fallback"| CPU
+        RES --> CPU
     end
 
-    subgraph Storage ["Zero-Leak Streaming I/O"]
-        STREAM["DeleteOnCloseFileSystemResource<br/>Preserves Content-Length · Instant Cleanup"]
-        ZIP["Parallel Bulk ZIP Muxer<br/>Zero-Deflate Store + manifest.json"]
-        SWEEP["FileCleanupScheduler<br/>15-Min Orphan Safety Net"]
+    subgraph Storage ["Zero-Leak I/O"]
+        STREAM["DeleteOnClose Stream"]
+        ZIP["Bulk ZIP + manifest.json"]
     end
 
     UI --> CTRL
-    API_CLIENT --> CTRL
-    CTRL --> VAL
-    VAL -.->|400 / 413| ERR
     VAL --> PROBE
-    PROBE --> OPT
-    OPT --> RES
-    RES -->|"AUTO / GPU"| GPU
-    GPU -.->|"Runtime Init Fallback"| CPU
-    RES -->|"CPU / Audio"| CPU
+    PLAN --> RES
     GPU --> STREAM
     CPU --> STREAM
-    STREAM -->|"Single Media"| UI
-    STREAM -->|"Batch (2-20 Files)"| ZIP
-    ZIP --> UI
-    SWEEP -.-> Storage
+    STREAM --> ZIP
 
     style Intelligence fill:#141b2d,stroke:#38bdf8,stroke-width:2px,color:#f8fafc
     style Execution fill:#1c1917,stroke:#f59e0b,stroke-width:2px,color:#f8fafc
@@ -89,25 +81,25 @@ flowchart TB
 sequenceDiagram
     autonumber
     actor Caller
-    participant API as VideoCompressionController
+    participant API as VideoController
     participant Probe as FFprobeAnalyzer
-    participant Opt as SmartCompressionOptimizer
-    participant Exec as ResourceExecutionManager
-    participant FF as FFmpeg Process
+    participant Optimizer as SmartOptimizer
+    participant Exec as ResourceManager
+    participant FF as FFmpeg
 
     Caller->>API: POST /api/v1/compress/video (file, crf, profile, accelerator)
-    API->>Exec: Acquire fair Semaphore slot (bounded concurrency)
-    Exec->>Probe: Single-pass ffprobe (-show_format -show_streams -show_packets 1.5s)
-    Probe-->>Opt: MediaProbeInfo (BPP, MotionRatio, Codecs, Resolution)
-    Opt-->>Exec: OptimizationPlan (Stream-Copy / Pruned x264 / VBV Cap / GPU Flags)
-    Exec->>FF: Execute with dynamic threads (cores / activeJobs)
-    alt GPU encoder fails at runtime (e.g., missing driver)
+    API->>Exec: Acquire fair Semaphore slot
+    Exec->>Probe: Single-pass ffprobe (headers + 1.5s packets)
+    Probe-->>Optimizer: MediaProbeInfo (BPP, MotionRatio, Codecs)
+    Optimizer-->>Exec: OptimizationPlan (Stream-Copy / Pruned x264 / VBV Cap)
+    Exec->>FF: Run with dynamic threads (cores / activeJobs)
+    alt GPU init fails at runtime
         FF-->>Exec: Non-zero exit
-        Exec->>FF: Automatic seamless retry on CPU (libx264)
+        Exec->>FF: Seamless retry on CPU (libx264)
     end
     FF-->>Exec: Compressed MP4 artifact
     Exec-->>Caller: 200 OK + X-* Telemetry Headers + DeleteOnClose Stream
-    Note over Exec,Caller: Backing temp file deleted immediately when HTTP stream closes
+    Note over Exec,Caller: Temp file deleted immediately on stream close
 ```
 
 ---
